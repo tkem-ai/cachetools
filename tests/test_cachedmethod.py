@@ -1184,6 +1184,29 @@ class ClassMethodTest(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "class method"):
             self.Cached.get_class(42)  # type: ignore
 
+    def test_staticmethod(self):
+        class Static(Cached):
+            @staticmethod
+            @cachedmethod(lambda self: self.cache)
+            def get_static(value):
+                return 42
+
+        with self.assertRaisesRegex(TypeError, "static method"):
+            Static.get_static(42)
+
+        with self.assertRaisesRegex(TypeError, "static method"):
+            Static({}).get_static(42)  # type: ignore
+
+    def test_property(self):
+        class Property(Cached):
+            @property  # type: ignore
+            @cachedmethod(lambda self: self.cache)
+            def value(self):
+                return 42
+
+        prop = Property({})
+        self.assertRaisesRegex(TypeError, "properties", lambda: prop.value)
+
     def test_outer_decorator(self):
         import functools
 
