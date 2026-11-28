@@ -1,5 +1,6 @@
 import unittest
 from collections.abc import Callable
+from typing import Any
 
 from cachetools import Cache, cachedmethod, keys
 
@@ -950,17 +951,27 @@ class CacheMethodTest(unittest.TestCase, MethodDecoratorTestMixin):
 
     def test_self_keyword(self):
         # https://github.com/tkem/cachetools/issues/451
-        class Keyword(Cached):
-            @cachedmethod(lambda obj: obj.cache)
-            def get_self(this, *, self):
-                return self
+        variants: list[dict[str, Any]] = [
+            {},
+            {"lock": lambda obj: obj.lock},
+            {"condition": lambda obj: obj.cond},
+            {"info": True},
+            {"lock": lambda obj: obj.lock, "info": True},
+            {"condition": lambda obj: obj.cond, "info": True},
+        ]
+        for kwargs in variants:
 
-        cached = Keyword(self.cache(2))
-        self.assertEqual(cached.get_self(self=1), 1)
-        self.assertEqual(cached.get_self(self=1), 1)
-        self.assertEqual(Keyword.get_self(cached, self=2), 2)
-        self.assertIn(keys.methodkey(cached, self=1), cached.cache)
-        self.assertEqual(len(cached.cache), 2)
+            class Keyword(Cached):
+                @cachedmethod(lambda obj: obj.cache, **kwargs)
+                def get_self(this, *, self):
+                    return self
+
+            cached = Keyword(self.cache(2))
+            self.assertEqual(cached.get_self(self=1), 1)
+            self.assertEqual(cached.get_self(self=1), 1)
+            self.assertEqual(Keyword.get_self(cached, self=2), 2)
+            self.assertIn(keys.methodkey(cached, self=1), cached.cache)
+            self.assertEqual(len(cached.cache), 2)
 
 
 class DictMethodTest(unittest.TestCase, MethodDecoratorTestMixin):

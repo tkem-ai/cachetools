@@ -1,4 +1,5 @@
 import unittest
+from typing import Any
 
 import cachetools
 import cachetools.keys
@@ -489,12 +490,21 @@ class CacheWrapperTest(unittest.TestCase, DecoratorTestMixin):
         def func(**kwargs):
             return kwargs
 
-        cache = self.cache(2)
-        wrapper = cachetools.cached(cache)(func)
-        self.assertEqual(wrapper(self=1), {"self": 1})
-        self.assertEqual(wrapper(self=1), {"self": 1})
-        self.assertIn(cachetools.keys.hashkey(self=1), cache)
-        self.assertEqual(len(cache), 1)
+        variants: list[dict[str, Any]] = [
+            {},
+            {"lock": CountedLock()},
+            {"condition": CountedCondition()},
+            {"info": True},
+            {"lock": CountedLock(), "info": True},
+            {"condition": CountedCondition(), "info": True},
+        ]
+        for kwargs in variants:
+            cache = self.cache(2)
+            wrapper = cachetools.cached(cache, **kwargs)(func)
+            self.assertEqual(wrapper(self=1), {"self": 1})
+            self.assertEqual(wrapper(self=1), {"self": 1})
+            self.assertIn(cachetools.keys.hashkey(self=1), cache)
+            self.assertEqual(len(cache), 1)
 
 
 class DictTest(unittest.TestCase, DecoratorTestMixin):
