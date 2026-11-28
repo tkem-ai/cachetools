@@ -1016,6 +1016,22 @@ class NoneMethodTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             wrapper.cache_info()
 
+    def test_none_call(self):
+        cached = Cached(None)
+
+        for method in (
+            cached.get,
+            cached.get_lock,
+            cached.get_cond,
+            cached.get_info,
+            cached.get_lock_info,
+            cached.get_cond_info,
+        ):
+            with self.assertRaises(TypeError):
+                method(0)
+        # the cache is looked up before the method is called
+        self.assertEqual(cached.count, 0)
+
 
 class UnboundMethodTest(unittest.TestCase):
     def test_class_call(self):
