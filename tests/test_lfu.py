@@ -2,7 +2,7 @@ import unittest
 
 from cachetools import LFUCache
 
-from . import CacheTestMixin
+from . import CacheTestMixin, pydumps
 
 
 class LFUCacheTest(unittest.TestCase, CacheTestMixin[LFUCache]):
@@ -144,5 +144,6 @@ class LFUCacheTest(unittest.TestCase, CacheTestMixin[LFUCache]):
         for protocol in range(2, pickle.HIGHEST_PROTOCOL + 1):
             with self.subTest(protocol=protocol):
                 check(pickle.loads(pickle.dumps(source, protocol)))
+                check(pickle.loads(pydumps(source, protocol)))
 
         self.assertEqual(n + 1, len(source))

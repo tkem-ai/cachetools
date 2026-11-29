@@ -9,6 +9,20 @@ S = TypeVar("S", bound=Cache)
 T = TypeVar("T", bound=TLRUCache[Any, Any, Any] | TTLCache[Any, Any, Any])
 
 
+def pydumps(obj, protocol):
+    """Pickle with the pure-Python pickler.
+
+    Unlike the C implementation, it is bound by the recursion limit on
+    all Python versions.
+    """
+    import io
+    import pickle
+
+    file = io.BytesIO()
+    pickle._Pickler(file, protocol).dump(obj)
+    return file.getvalue()
+
+
 class CountedLock:
     def __init__(self):
         self.count = 0
@@ -524,10 +538,11 @@ class CacheTestMixin(SimplifiedTestCaseProtocol, Generic[C]):
             source.update((i, i) for i in range(n))
             # protocols 0 and 1 are not supported
             for protocol in range(2, pickle.HIGHEST_PROTOCOL + 1):
-                with self.subTest(n=n, protocol=protocol):
-                    cache = pickle.loads(pickle.dumps(source, protocol))
-                    self.assertEqual(n, len(cache))
-                    self.assertEqual(source, cache)
+                for dumps in (pickle.dumps, pydumps):
+                    with self.subTest(n=n, protocol=protocol, dumps=dumps):
+                        cache = pickle.loads(dumps(source, protocol))
+                        self.assertEqual(n, len(cache))
+                        self.assertEqual(source, cache)
 
     def test_copy(self):
         import copy
