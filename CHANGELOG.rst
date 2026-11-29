@@ -1,3 +1,13 @@
+v8.0.4 (UNRELEASED)
+===================
+
+- Minor ``@cachedmethod`` error handling improvements.
+
+- Various documentation improvements.
+
+- Various unit test improvements.
+
+
 v8.0.3 (2026-11-25)
 ===================
 
