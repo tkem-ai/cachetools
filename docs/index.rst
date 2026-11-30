@@ -170,6 +170,11 @@ inserted into the cache.
 
       cache = TTLCache(maxsize=10, ttl=timedelta(hours=12), timer=utcnow)
 
+   The timer should never go backwards.  If it does, an item set
+   afterwards expires no earlier than the items set before it, and
+   may therefore stay accessible for longer than `ttl`, by up to the
+   amount the timer went back.
+
    To copy the items of a :class:`TTLCache`, use
    ``dict(cache.items())``.  Calling ``dict(cache)`` may raise
    :exc:`KeyError` if an item expires while it is being copied.
