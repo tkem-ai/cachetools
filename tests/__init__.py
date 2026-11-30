@@ -837,7 +837,7 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         self.assertNotIn(2, cache)
         self.assertNotIn(3, cache)
 
-    def test_timed_expire_repr_currsize(self):
+    def test_timed_expire_implicit(self):
         def cache():
             cache = self.cache(maxsize=2, ttl=2)
             cache[1] = 1
