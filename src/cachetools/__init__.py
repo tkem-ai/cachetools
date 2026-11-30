@@ -601,7 +601,10 @@ class TTLCache(_TimedCache):
             # before one that was set earlier.
             expires = prev.expires
         link.expires = expires
-        link.insert(root)
+        # Append the link inline, which saves a method call.
+        link.next = root
+        link.prev = prev
+        prev.next = root.prev = link
 
     def __delitem__(self, key, cache_delitem=Cache.__delitem__):
         cache_delitem(self, key)
