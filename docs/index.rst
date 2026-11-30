@@ -160,11 +160,19 @@ inserted into the cache.
    of `timer()`, but `ttl` does not necessarily have to be a number,
    either.
 
+   The timer must not go backwards, though, i.e. `timer()` must never
+   return a value less than one it returned before.  Any wall clock
+   does so when it is set back, and local time, as returned by
+   :meth:`datetime.datetime.now` without a time zone, also when
+   daylight saving time ends.  The example below therefore uses UTC:
+
    .. testcode::
 
-      from datetime import datetime, timedelta
+      from datetime import UTC, datetime, timedelta
+      from functools import partial
 
-      cache = TTLCache(maxsize=10, ttl=timedelta(hours=12), timer=datetime.now)
+      utcnow = partial(datetime.now, UTC)
+      cache = TTLCache(maxsize=10, ttl=timedelta(hours=12), timer=utcnow)
 
    To copy the items of a :class:`TTLCache`, use
    ``dict(cache.items())``.  Calling ``dict(cache)`` may raise
@@ -208,14 +216,16 @@ inserted into the cache.
 
    .. testcode::
 
-      from datetime import datetime, timedelta
+      from datetime import UTC, datetime, timedelta
+      from functools import partial
 
       def datetime_ttu(_key, value, now):
           # assume now to be of type datetime.datetime, and
           # value.hours to contain the item's time-to-use in hours
           return now + timedelta(hours=value.hours)
 
-      cache = TLRUCache(maxsize=10, ttu=datetime_ttu, timer=datetime.now)
+      utcnow = partial(datetime.now, UTC)
+      cache = TLRUCache(maxsize=10, ttu=datetime_ttu, timer=utcnow)
 
    Items that expire because they have exceeded their time-to-use will
    no longer be accessible, and will be removed eventually.  If no
