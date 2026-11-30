@@ -594,15 +594,19 @@ class TTLCache(_TimedCache):
             links.move_to_end(key)
             link.unlink()
         link.expires = expires
-        # Keep the links sorted by expiration time even if the timer
-        # went backwards, since expire() stops at the first link that
-        # has not expired.
-        root = next = self.__root
+        root = self.__root
         prev = root.prev
-        while prev is not root and expires < prev.expires:
-            next = prev
-            prev = prev.prev
-        link.insert(next)
+        if prev is root or not (expires < prev.expires):
+            link.next = root
+            link.prev = prev
+            prev.next = root.prev = link
+        else:
+            # The timer went backwards.  Keep the links sorted by
+            # expiration time, since expire() stops at the first link
+            # that has not expired.
+            while prev is not root and expires < prev.expires:
+                prev = prev.prev
+            link.insert(prev.next)
 
     def __delitem__(self, key, cache_delitem=Cache.__delitem__):
         cache_delitem(self, key)
