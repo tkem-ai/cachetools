@@ -1,17 +1,13 @@
 # Code Review — cachetools 8.0.4
 
-**Date:** 2026-11-29, `__version__` 8.0.4, changelog dated 2026-11-29, not tagged yet;
-last tag `v8.0.3`
-**Reviewed:** `develop` at `e3c3065` "Release v8.0.4." (nine commits on `master`: tests,
-docs, one `@cachedmethod` error-handling change and the release), plus this review
-commit.
+**Date:** 2026-11-30, `__version__` 8.0.4 (released as `v8.0.4`)
+**Reviewed:** `develop` at `8816d57` "Add the Typing :: Typed classifier." (five commits
+on `master`: the #489 fix, tests, docs and package metadata), plus this review commit.
 
-**CI status:** `tox -p auto` passes on CPython 3.14.4 (497 tests, pyright 0 errors, 0
-warnings). 3.11, 3.12, 3.13 and PyPy not run here for this commit, which only adds the
-changelog and version to code that passed on 3.11.15 and 3.12.13. Actions is green for
-`e3c3065` (3.11–3.15, 3.13t–3.15t, PyPy 3.11).
-**Coverage:** 3.14 lacks `_descriptor.py:36`; 100% on 3.11 and 3.12 before the release
-commit.
+**CI status:** `tox -p auto` passes on CPython 3.14.4 (500 tests, pyright 0 errors, 0
+warnings), `py` on 3.11.15 and 3.12.13; PyPy and 3.13 not run here. Actions is green for
+`8816d57` (3.11–3.15, 3.13t–3.15t, PyPy 3.11).
+**Coverage:** 100% on 3.11 and 3.12; 3.14 lacks `_descriptor.py:36`.
 
 ## Code — Potential Issues
 
@@ -33,7 +29,7 @@ included); decorators use `LRUCache(1024)`, method calls include the attribute l
 | get hit | 13 | 27 | 65 | 143 | 180 | 184 |
 | contains | 13 | 36 | 36 | 36 | 135 | 137 |
 | get miss (`KeyError`) | 66 | 257 | 339 | 341 | 433 | 440 |
-| set, existing key | 14 | 66 | 107 | 173 | 418 | 662 |
+| set, existing key | 14 | 66 | 107 | 173 | 435 | 662 |
 | set, evicting | 111 | 336 | 396 | 492 | 1152 | 1674 |
 
 | Decorator call | hit | evicting miss |
@@ -58,7 +54,9 @@ untimed cache classes, `TTLCache` 195, `TLRUCache` 197; `list(c.items())`, one r
 2026-11-28 like the lock-plus-condition row: `Cache` 53, `LRUCache` 115, `LFUCache` 273,
 `TTLCache` 430, `TLRUCache` 440 (1000-item rows differ by up to 15% between runs). The
 condition and `func.lru_cache` rows and the class-call figure are from 2026-11-25 (best
-of three runs; the other decorator rows agree within 4%). Timed-cache hit and contains
+of three runs; the other decorator rows agree within 4%). The `TTLCache` set rows were
+re-measured on 2026-11-30 after #489 (best of three): 435 for an existing key against
+418 before, the evicting insert unchanged within noise. Timed-cache hit and contains
 figures vary by 20 ns between processes.
 
 | # | Priority | Location | Finding |
@@ -85,10 +83,16 @@ figures vary by 20 ns between processes.
 |---|----------|---------|
 | 1 | Info | `test_self_keyword` (#451) covers the default `@cached` and `@cachedmethod` wrappers and the class call only, not the lock, condition and `info` variants. |
 | 2 | Info | The pickle tests cover protocols 2 to 5 with the C pickler only, which without the #474 fix fails on 3.11 alone (checked by removing it for one run on 3.11 and 3.14). Elsewhere only the deep-copy arms guard it (`test_lfu_copy_use_counts`, `TTLCacheTest.test_deepcopy_maxsize`). Pickling with `pickle._Pickler` as well fails without the fix on 3.14, too. |
-| 3 | Info | The timed tests now build caches through the `cache()` factories, which pass `**kwargs`: with the constructor keywords renamed in the stub, pyright reports 17 errors in `tests/` against 46 on `master`. Every keyword is still caught by a concrete test, and renamed methods and properties are caught more often than before (22 against 17, and 83 against 64). |
+| 3 | Info | The timed tests build caches through the `cache()` factories, which pass `**kwargs`: with the constructor keywords renamed in the stub, pyright reports 18 errors in `tests/` against 46 at 8.0.3. Every keyword is still caught, but each `getsizeof` keyword by a single test line; renamed methods and properties are caught more often than at 8.0.3 (26 against 17, and 85 against 64). |
 
 ## Docs (`docs/index.rst`)
 
 | # | Priority | Finding |
 |---|----------|---------|
 | 1 | Info | The `README.rst` PyOWM and `get_pep` snippets are outside the Sphinx doctest run and were not rerun here. |
+
+## Changelog
+
+| # | Priority | Finding |
+|---|----------|---------|
+| 1 | Low | There is no section for the work since 8.0.4: the #489 fix needs an entry (a `TTLCache` whose timer went backwards raised `KeyError` on insert; not a regression, reproduced back to 5.5.2), and the test and docs commits one "Minor ... improvements." line each. |
