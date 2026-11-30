@@ -908,6 +908,39 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         cache.clear()
         self.assertEqual(0, len(cache))
 
+    def test_timed_timer_backwards_expire(self):
+        timer = self.Timer()
+        cache = self.cache(maxsize=2, ttl=10, timer=timer)
+
+        timer.time = 5
+        cache[1] = 1  # expires at 15
+        cache[2] = 2  # expires at 15
+        timer.time = 0  # the timer goes backwards
+        cache[2] = 2  # now expires at 10, before 1
+
+        timer.time = 12
+        self.assertEqual([(2, 2)], cache.expire())
+        self.assertEqual([1], list(cache))
+        self.assertEqual(1, len(cache))
+        self.assertEqual(1, cache.currsize)
+
+    def test_timed_timer_backwards_insert(self):
+        timer = self.Timer()
+        cache = self.cache(maxsize=2, ttl=10, timer=timer)
+
+        timer.time = 5
+        cache[1] = 1  # expires at 15
+        timer.time = 0  # the timer goes backwards
+        cache[2] = 2  # expires at 10, before 1
+        self.assertEqual(1, cache[1])  # least recently used is now 2
+
+        # the expired item is removed, not evicted
+        timer.time = 12
+        cache[3] = 3
+        self.assertEqual([1, 3], list(cache))
+        self.assertEqual(2, len(cache))
+        self.assertEqual(2, cache.currsize)
+
     def test_timed_tuple_key(self):
         cache = self.cache(maxsize=1, ttl=1)
 
