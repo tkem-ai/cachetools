@@ -162,9 +162,13 @@ inserted into the cache.
 
    .. testcode::
 
-      from datetime import datetime, timedelta
+      from datetime import datetime, timedelta, timezone
 
-      cache = TTLCache(maxsize=10, ttl=timedelta(hours=12), timer=datetime.now)
+      def utcnow():
+          # a naive datetime.now() would be subject to DST jumps
+          return datetime.now(tz=timezone.utc)
+
+      cache = TTLCache(maxsize=10, ttl=timedelta(hours=12), timer=utcnow)
 
    To copy the items of a :class:`TTLCache`, use
    ``dict(cache.items())``.  Calling ``dict(cache)`` may raise
@@ -208,14 +212,18 @@ inserted into the cache.
 
    .. testcode::
 
-      from datetime import datetime, timedelta
+      from datetime import datetime, timedelta, timezone
+
+      def utcnow():
+          # a naive datetime.now() would be subject to DST jumps
+          return datetime.now(tz=timezone.utc)
 
       def datetime_ttu(_key, value, now):
           # assume now to be of type datetime.datetime, and
           # value.hours to contain the item's time-to-use in hours
           return now + timedelta(hours=value.hours)
 
-      cache = TLRUCache(maxsize=10, ttu=datetime_ttu, timer=datetime.now)
+      cache = TLRUCache(maxsize=10, ttu=datetime_ttu, timer=utcnow)
 
    Items that expire because they have exceeded their time-to-use will
    no longer be accessible, and will be removed eventually.  If no
