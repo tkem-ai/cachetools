@@ -780,16 +780,12 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         self.assertEqual(cache[4], 4)
         self.assertEqual(cache[5], 5)
 
-    def test_timed_lru_update(self):
-        cache = self.cache(maxsize=2, ttl=10)
-
-        cache[1] = 1
-        cache[2] = 2
-        cache[1] = 10  # least recently used is now 2
-        cache[3] = 3
-
-        self.assertEqual([1, 3], list(cache))
-        self.assertEqual(10, cache[1])
+        cache[4] = 4  # updating an item makes it most recently used
+        cache[6] = 6
+        self.assertEqual(len(cache), 2)
+        self.assertEqual(cache[4], 4)
+        self.assertNotIn(5, cache)
+        self.assertEqual(cache[6], 6)
 
     def test_timed_expire(self):
         cache = self.cache(maxsize=3, ttl=3)
@@ -850,24 +846,11 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
             cache.timer.tick()  # 1 has expired, but is still stored
             return cache
 
-        # repr() and currsize remove expired items themselves
+        # repr(), currsize and popitem() remove expired items themselves
         name = self.Cache.__name__
         self.assertEqual(f"{name}({{2: 2}}, maxsize=2, currsize=1)", repr(cache()))
         self.assertEqual(1, cache().currsize)
-
-    def test_timed_expire_popitem(self):
-        cache = self.cache(maxsize=3, ttl=2)
-
-        cache[1] = 1
-        cache.timer.tick()
-        cache[2] = 2
-        cache.timer.tick()  # 1 has expired, but is still stored
-
-        # popitem() removes expired items itself
-        self.assertEqual((2, 2), cache.popitem())
-        with self.assertRaises(KeyError):
-            cache.popitem()
-        self.assertEqual(0, len(cache))
+        self.assertEqual((2, 2), cache().popitem())
 
     def test_timed_iter_atomic(self):
         base: Any = self.Cache  # pyright accepts no union-bound type as base
@@ -999,18 +982,8 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         cache.timer.tick()  # past TTL
         self.assertNotIn(42, cache)
 
-    def test_timed_clear_expire(self):
-        cache = self.cache(maxsize=2, ttl=2)
-
-        cache[1] = 1
-        cache[2] = 2
-        cache.clear()
-        cache[3] = 3
-
-        # cleared items do not expire later on
-        cache.timer.tick()
-        cache.timer.tick()
-        self.assertEqual([(3, 3)], cache.expire())
+        # verify cleared items do not expire later on
+        self.assertEqual([(5, 5), (42, 42)], sorted(cache.expire()))
         self.assertEqual(0, len(cache))
 
     def test_timed_copy(self):

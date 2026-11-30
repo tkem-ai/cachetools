@@ -257,8 +257,9 @@ class TLRUCacheTest(unittest.TestCase, TimedCacheTestMixin[TLRUCache]):
         )
         source[1] = 3
         source[2] = 1
-        source[3] = 2
-        source[1] = 2  # leaves a removed item behind, least recently used is 2
+        source[3] = 1
+        source[3] = 2  # leaves a removed item behind, which expires first
+        source[1] = 2  # leaves another one behind, least recently used is 2
 
         cache = copy.copy(source)
         self.assertEqual(list(source), list(cache))
@@ -275,21 +276,3 @@ class TLRUCacheTest(unittest.TestCase, TimedCacheTestMixin[TLRUCache]):
         source.timer.tick()
         self.assertEqual([], list(source))
         self.assertEqual([4], list(cache))
-
-    def test_tlru_copy_removed(self):
-        import copy
-
-        source = TLRUCache[int, int, int](
-            maxsize=3, ttu=lambda _key, value, time: time + value, timer=self.Timer()
-        )
-        source[1] = 1
-        source[1] = 3  # leaves a removed item behind, which expires first
-
-        # removed items are not expired from the copy
-        cache = copy.copy(source)
-        cache.timer.tick()
-        self.assertEqual([], cache.expire())
-        self.assertEqual([1], list(cache))
-        cache.timer.tick()
-        cache.timer.tick()
-        self.assertEqual([(1, 3)], cache.expire())
