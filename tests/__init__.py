@@ -780,6 +780,17 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         self.assertEqual(cache[4], 4)
         self.assertEqual(cache[5], 5)
 
+    def test_timed_lru_update(self):
+        cache = self.cache(maxsize=2, ttl=10)
+
+        cache[1] = 1
+        cache[2] = 2
+        cache[1] = 10  # least recently used is now 2
+        cache[3] = 3
+
+        self.assertEqual([1, 3], list(cache))
+        self.assertEqual(10, cache[1])
+
     def test_timed_expire(self):
         cache = self.cache(maxsize=3, ttl=3)
         with cache.timer as time:
@@ -843,6 +854,20 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         name = self.Cache.__name__
         self.assertEqual(f"{name}({{2: 2}}, maxsize=2, currsize=1)", repr(cache()))
         self.assertEqual(1, cache().currsize)
+
+    def test_timed_expire_popitem(self):
+        cache = self.cache(maxsize=3, ttl=2)
+
+        cache[1] = 1
+        cache.timer.tick()
+        cache[2] = 2
+        cache.timer.tick()  # 1 has expired, but is still stored
+
+        # popitem() removes expired items itself
+        self.assertEqual((2, 2), cache.popitem())
+        with self.assertRaises(KeyError):
+            cache.popitem()
+        self.assertEqual(0, len(cache))
 
     def test_timed_iter_atomic(self):
         base: Any = self.Cache  # pyright accepts no union-bound type as base
@@ -974,6 +999,20 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         cache.timer.tick()  # past TTL
         self.assertNotIn(42, cache)
 
+    def test_timed_clear_expire(self):
+        cache = self.cache(maxsize=2, ttl=2)
+
+        cache[1] = 1
+        cache[2] = 2
+        cache.clear()
+        cache[3] = 3
+
+        # cleared items do not expire later on
+        cache.timer.tick()
+        cache.timer.tick()
+        self.assertEqual([(3, 3)], cache.expire())
+        self.assertEqual(0, len(cache))
+
     def test_timed_copy(self):
         import copy
 
@@ -1003,6 +1042,27 @@ class TimedCacheTestMixin(CacheTestMixin[T]):
         # items expire in the copy as in its source
         self.assertEqual([3, 4], list(cache))
         self.assertEqual([3], list(source))
+
+    def test_timed_pickle_expire(self):
+        import pickle
+
+        # protocols 0 and 1 are not supported
+        for protocol in range(2, pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(protocol=protocol):
+                source = self.cache(maxsize=3, ttl=2)
+                source[1] = 1
+                source.timer.tick()
+                source[2] = 2
+                self.assertEqual(1, source[1])  # least recently used is now 2
+
+                cache = pickle.loads(pickle.dumps(source, protocol))
+                self.assertEqual([1, 2], list(cache))
+
+                # items expire in the copy as in its source
+                cache.timer.tick()
+                self.assertEqual([(1, 1)], cache.expire())
+                self.assertEqual([2], list(cache))
+                self.assertEqual([1, 2], list(source))
 
     def test_timed_deepcopy_timer(self):
         import copy
