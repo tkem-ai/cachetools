@@ -1,21 +1,29 @@
 # Code Review — cachetools 8.0.5
 
-**Date:** 2026-12-01, `__version__` 8.0.5, changelog dated 2026-12-01
-**Reviewed:** `develop` at `b8a9bd9` "Prepare v8.0.5.", tagged `v8.0.5` (six commits on
-`master`: the #489 fix, tests, docs, package metadata and the release preparation), plus
-this review commit.
+**Date:** 2026-12-02, `__version__` 8.0.5, changelog dated 2026-12-01, on PyPI
+**Reviewed:** `develop` at `b8a9bd9` "Prepare v8.0.5.", tagged `v8.0.5`, plus this review
+commit.
 
-**CI status:** `tox -p auto` passes on CPython 3.14.4 (500 tests, pyright 0 errors, 0
-warnings), `py` on 3.11.15 and 3.12.13; PyPy and 3.13 not run here. Actions is green for
-`b8a9bd9`, both the branch and the tag push (3.11–3.15, 3.13t–3.15t, PyPy 3.11).
-**Coverage:** 100% on 3.11 and 3.12; 3.14 lacks `_descriptor.py:36`.
+**CI status:** `tox -p auto` passes on CPython 3.14.6 (500 tests, pyright 0 errors, 0
+warnings), the suite on 3.11.18, 3.12.3, 3.13.18, 3.15.0b4, free-threaded 3.13.14, 3.14.6
+and 3.15.0b4, and PyPy 7.3.23 (3.11). Actions is green on the mirror for the branch pushes
+of this code (3.11–3.15, 3.13t–3.15t, PyPy 3.11); the tag push did not run there.
+**Coverage:** 100% on 3.11, 3.12 and PyPy; 3.13 and later lack `_descriptor.py:36`.
 
 ## Code — Potential Issues
 
 | # | Priority | Location | Finding |
 |---|----------|----------|---------|
-| 1 | Info | `Cache` (inherited `items()` / `values()`) | Iterating either view (or `dict(cache)`, or comparing caches with `==`) reads through `__getitem__` and counts as a use of every item; `keys()`, `in` and `repr()` do not. In practice only `LRUCache` is affected (it then evicts in insertion order, as documented): `TTLCache` and `TLRUCache` only while they evict by least recent use, `LFUCache` only in ties, the other classes not at all; reading without counting as a use would be a potentially breaking change. |
-| 2 | Info | `_decorator.py:72, 191` via `@cachedmethod` | Pending keys are tracked per instance wrapper, not per cache or condition, so sharing both does not prevent duplicate work. An event-controlled probe with deliberately colliding keys and different results returned both values and left the last writer's result cached. |
+| 1 | High | `func.py:22` `_cache` | Each `cachetools.func` decorator builds its cache when it is called with its arguments, not when it is applied, so a decorator object used for two functions gives them one cache: with `memoize = lru_cache(maxsize=64)`, `get_group(1)` returns the result of `get_user(1)`. All five decorators do this, in every release tried back to 1.1.6, `functools.lru_cache` does not; building the cache per decorated function fixes it and passes suite, doctest and pyright. |
+| 2 | Medium | `_cachedmethod.py:138` `_wrapper` | `update_wrapper()` runs after `_MethodDescriptor.__init__()`, so a `@cachedmethod` applied to another one (stacked, or to `Base.__dict__["f"]` in a subclass) takes over the inner descriptor's state: only the inner cache is used and `info=True` is lost, silently, where 7.3.6 gave a two-level cache (since 8.0.0; #420 was the `@cached` counterpart). Updating first in `__init__()` makes the call raise the documented `TypeError` and passes the suite, in which nothing stacks the decorator. |
+| 3 | Medium | `_cached.py:32`, `_cachedmethod.py:31` `_WrapperBase` | `update_wrapper()` copies a `cache_clear` or `cache_info` attribute of the wrapped callable into the wrapper's `__dict__`, where it shadows the wrapper's own methods: over a Python-level memoizer (on PyPy that includes `functools.lru_cache`) `cache_clear()` clears only the inner cache and `cache_info()` reports it, where 7.3.6 was right for `@cached` (#420 covered the attributes). Removing both names after `update_wrapper()` fixes it and passes the suite, on PyPy as well. |
+| 4 | Low | `Cache.__delitem__` with `getsizeof` | Float sizes leave a rounding residue in `currsize` once the cache is empty (1.7e-16 after sizes 0.2, 0.4 and 0.3 at `maxsize=1`), and an item of size `maxsize` then raises `KeyError("LRUCache is empty")` from `__setitem__` or a decorated call until `clear()`: all classes, 7.3.6 and 4.2.4 too. Setting `currsize` to 0 when the size dict becomes empty fixes it for four bytecode instructions per sized delete and passes the suite. |
+| 5 | Low | `_descriptor.py:157` `_Unbound.__pop_receiver` | The receiver name is stored as `""` before it is known, so concurrent first calls of `Cls.method(self=obj)` raise "Cannot call @cachedmethod through the class without an instance": 52 to 72 of 1200 calls on free-threaded 3.13 to 3.15 and 74 on PyPy, none with the GIL at its default switch interval, 7.3.6 too. Assigning it once from a local variable leaves none and passes the suite. |
+| 6 | Low | `func.py:30` `_cache` | With `maxsize=0` nothing is ever stored, but callers of a pending key still wait and then run one by one: four threads calling a 0.2 s function take 0.8 s against 0.2 s with `functools.lru_cache` and with 5.5.2. Passing no `condition` for `maxsize=0` restores that and passes the suite (`@cached(condition=...)` serialises callers likewise when a result is too large to store). |
+| 7 | Low | `RRCache.__init__` | The default `choice` is a method of the `random` module's hidden `Random` instance, which a deep copy or pickle of the cache clones: an empty `RRCache` pickles to 3992 bytes against 156 for `LRUCache`, and the clones ignore `random.seed()` and evict in step with each other (7.3.6 too). A class-level default, with the instance attribute set only for a custom `choice`, fixes it and passes the suite, on PyPy as well. |
+| 8 | Low | `TTLCache.__setstate__` (`__init__.py:651`) | The final `expire(self.timer())` calls the timer while the object graph is still being rebuilt, so an object that owns a `TTLCache` and passes its own bound method as `timer` cannot be deep-copied or pickled (`AttributeError` from the half-restored owner, 7.3.6 too, `TLRUCache` is fine). Without that call, expiry stays lazy as everywhere else and the suite passes. |
+| 9 | Low | `_decorator.py:92, 214` condition variants | A pending key can outlive its call, and other threads calling it then block for good: after an asynchronous exception (Ctrl-C, a signal-based timeout) between the first locked block and the `try` (12% of the interrupts on a fast function), and in a child forked while another thread computes, which hangs where `functools.lru_cache` and 5.5.2 return. `cachetools.func` has run this code on every call since 6.0. |
+| 10 | Info | `Cache` (inherited `items()` / `values()`) | Iterating either view (or `dict(cache)`, or comparing caches with `==`) reads through `__getitem__` and counts as a use of every item; `keys()`, `in` and `repr()` do not. In practice only `LRUCache` is affected (it then evicts in insertion order, as documented): `TTLCache` and `TLRUCache` only while they evict by least recent use, `LFUCache` only in ties, the other classes not at all; reading without counting as a use would be a potentially breaking change. |
 
 ## Performance
 
@@ -61,32 +69,31 @@ and contains figures vary by 20 ns between processes.
 
 | # | Priority | Location | Finding |
 |---|----------|----------|---------|
-| 1 | Info | `_cached.py` `_WrapperBase.__get__` | A hit through a method costs 365 ns against 247 for a direct call: each attribute access runs the Python-level `__get__` and builds a `types.MethodType`. |
-| 2 | Info | `TTLCache.__setitem__` / `popitem` (and `TLRUCache`) | An evicting insert costs 1152 ns against 396 for `LRUCache` (TLRU 1674): `expire()` runs twice, the `_Timer` is entered twice (three times in `TLRUCache`) and `del self[key]` re-checks expiry. Skipping these would let a direct `popitem()` return an expired item or hide evictions from `__delitem__` overrides. |
-| 3 | Info | `_cachedmethod.py` `_WrapperBase` properties | A `@cachedmethod` hit costs 331 ns against 247 for `@cached`: the user's `cache(self)` is called on every call and the key goes through `functools.partial`. First call on a new instance 1967 ns, class call 2249. |
-| 4 | Info | `LFUCache.__touch` | A hit that moves its key to the next use-count link costs 232 ns against 143 for a key alone in its link. Evicting inserts stay flat with size: 543 ns at `maxsize` 10 000, 541 at 100 000. |
-| 5 | Info | `TTLCache.__iter__` / `TLRUCache.__iter__` | Listing a timed cache costs about 195 ns per key against 4 for the other classes: each key from the snapshot is looked up again and enters the timer. |
-| 6 | Info | condition variants of `@cached` / `@cachedmethod` | With `condition` alone, every `with` on the lock runs the Python-level `Condition.__enter__()` and `__exit__()`, about 50 ns each time (once per hit, three times per miss). Passing `lock=` and `condition=Condition(lock)` avoids it, as `func.py` does since #485 and the `cached` docs now note. |
+| 1 | Low | `Cache.popitem` (inherited) | Used directly, `Cache` evicts through `next(iter(dict))`, which on CPython skips every entry deleted from the front since the dict was last resized: in a VM (unmeasured otherwise) an evicting insert took 0.7 µs at `maxsize` 1000, 12 µs at 100 000 and 100 µs at 1 000 000, flat for `FIFOCache` and on PyPy. No constant-time fix is apparent without an order structure, but the docs could point to `FIFOCache`, which evicts in the same order unless items are updated. |
+| 2 | Info | `_cachedmethod.py` `_WrapperBase` properties | A `@cachedmethod` hit costs 331 ns against 247 for `@cached`: the user's `cache(self)` is called on every call and the key goes through `functools.partial`. First call on a new instance 1967 ns, class call 2249. Through a special method (`__call__`, `__getitem__`), as through the class or `super()`, every hit rebuilds and discards the wrapper, since these lookups bypass the instance dict: 262 to 304 bytecode instructions against 53. |
 
 ## Type Stubs
 
 | # | Priority | Finding |
 |---|----------|---------|
-| 1 | Info | Overriding a `@cachedmethod` or `@cached` method with a plain method in a subclass is a pyright error (`reportIncompatibleVariableOverride`), exactly as for `functools.lru_cache` with typeshed: the override drops `cache_clear()` and the cache attributes. It works at runtime and is tested (`test_undecorated_override`); six `# type: ignore` comments in `tests/test_cachedmethod.py` cover it. |
-| 2 | Info | `_cachedmethod_unbound.__call__` takes the receiver positional-only, so `Cls.method(self=obj, ...)` works at runtime but needs `# type: ignore` ("Expected 1 more positional argument"). |
-| 3 | Info | `@cachedmethod` over `@classmethod` type-checks (pyright reports nothing), but raises `TypeError` when the class is defined; over `@property` pyright does report it. |
-| 4 | Info | `@classmethod` over `@cached` or `func.*_cache` type-checks falsely: calls through the class or an instance report "Argument missing for parameter" (pyright), though they work at runtime. |
+| 1 | Low | Two names that exist at runtime are not declared: `Cache.__copy__`, so the `super().__copy__()` of the docs' `EvictionLog` example is an error in pyright and mypy, and the `keys` submodule, so `cachetools.keys.hashkey` after `import cachetools` is one, too. `def __copy__(self) -> Self: ...` on `Cache` and `from . import keys as keys` fix them, with pyright still at 0 errors, 0 warnings. |
+| 2 | Low | mypy rejects a non-literal `info`, e.g. `@cached(cache={}, info=DEBUG)` with `DEBUG: bool` ("No overload variant", and the function becomes untyped), for `cachedmethod` as well. pyright accepts it. |
+| 3 | Info | More false errors: overriding `getsizeof` as an instance method (declared a `staticmethod`), the docs' own `with get_pep.cache_lock:` (declared optional) and `f.cache.expire()` (`cache` is a plain `MutableMapping`) in both checkers, and `@staticmethod` over `@cached` or a `cachetools.func` wrapper called through an instance in mypy ("Too many arguments"). |
+| 4 | Info | `_cachedmethod_unbound.__call__` takes the receiver positional-only, so `Cls.method(self=obj, ...)` works at runtime but needs `# type: ignore` ("Expected 1 more positional argument"). |
 
 ## Tests — Gaps
 
 | # | Priority | Finding |
 |---|----------|---------|
-| 1 | Info | `test_self_keyword` (#451) covers the default `@cached` and `@cachedmethod` wrappers and the class call only, not the lock, condition and `info` variants. |
-| 2 | Info | The pickle tests cover protocols 2 to 5 with the C pickler only, which without the #474 fix fails on 3.11 alone (checked by removing it for one run on 3.11 and 3.14). Elsewhere only the deep-copy arms guard it (`test_lfu_copy_use_counts`, `TTLCacheTest.test_deepcopy_maxsize`). Pickling with `pickle._Pickler` as well fails without the fix on 3.14, too. |
-| 3 | Info | The timed tests build caches through the `cache()` factories, which pass `**kwargs`: with the constructor keywords renamed in the stub, pyright reports 18 errors in `tests/` against 46 at 8.0.3. Every keyword is still caught, but each `getsizeof` keyword by a single test line; renamed methods and properties are caught more often than at 8.0.3 (26 against 17, and 85 against 64). |
+| 1 | Low | No unit test overrides `popitem()`, `expire()` or `__delitem__`: with every `popitem()` deleting directly instead of through `del self[key]`, or with `TLRUCache`, `len()`, `repr()` and `currsize` calling the class's own `expire()`, suite and doctest pass. Overridden `popitem()` and `TTLCache.expire()` are noticed by the doctests alone. |
+| 2 | Low | Also unguarded, each checked by reverting it for one run: the `_kwmark` separator and the sorting of keyword arguments in all four key functions, the `TLRUCache` heap clean-up (`test_ttu_heap_cleanup` never triggers it), an `LFUCache` update incrementing the use count (only refreshing recency passes) and `cache_info().currsize` with `getsizeof` (`len(cache)` passes). |
+| 3 | Info | `test_self_keyword` (#451) covers the default `@cached` and `@cachedmethod` wrappers and the class call only, not the lock, condition and `info` variants. |
+| 4 | Info | The pickle tests cover protocols 2 to 5 with the C pickler only, which without the #474 fix fails on 3.11 alone (checked by removing it for one run on 3.11 and 3.14). Elsewhere only the deep-copy arms guard it (`test_lfu_copy_use_counts`, `TTLCacheTest.test_deepcopy_maxsize`). Pickling with `pickle._Pickler` as well fails without the fix on 3.14, too. |
 
 ## Docs (`docs/index.rst`)
 
 | # | Priority | Finding |
 |---|----------|---------|
-| 1 | Info | The `README.rst` PyOWM and `get_pep` snippets are outside the Sphinx doctest run and were not rerun here. |
+| 1 | Low | Neither `README.rst` nor the docs say that cachetools ships its own stubs. With typeshed's `types-cachetools` (still published, for 7.0) installed next to 8.0.5, mypy and pyright use those instead: importing `CacheInfo` is an error and calls of decorated functions go unchecked. |
+| 2 | Low | The `Cache` description names `__getitem__`, `__setitem__` and `__delitem__` as the methods a subclass with its own bookkeeping overrides, but not `clear()`, which since 7.0.2 calls neither them nor `popitem()`. An order-tracking subclass written to the docs then raises `KeyError` from `__setitem__` after `clear()` or `cache_clear()`. |
+| 3 | Info | Not documented: `TLRUCache` neither stores an item whose `ttu` result is not later than `timer()` nor keeps an existing item with that key, and the decorators return a result too large for the cache without caching it. Two 8.0.0 changes lack a `versionchanged` note: `@cachedmethod` must be applied in the class body, and `@cached` wrappers are objects, so a `functools.wraps` decorator on top no longer forwards `cache_info()` and `cache_clear()` (as with `functools.lru_cache`) and recursion through a wrapper ends at depth 331 instead of 496 on 3.11. |
