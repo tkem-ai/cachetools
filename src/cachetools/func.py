@@ -27,8 +27,11 @@ def _cache(cache, maxsize, typed):
         # __exit__() methods of Condition on every call.
         key = keys.typedkey if typed else keys.hashkey
         lock = RLock()
+        # With maxsize=0, nothing is ever stored, so waiting for a
+        # pending call would only make callers run one by one.
+        condition = Condition(lock) if maxsize != 0 else None
         wrapper = cached(
-            cache=cache, key=key, lock=lock, condition=Condition(lock), info=True
+            cache=cache, key=key, lock=lock, condition=condition, info=True
         )(func)
         wrapper.cache_parameters = lambda: {"maxsize": maxsize, "typed": typed}  # type: ignore
         return wrapper
