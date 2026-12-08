@@ -30,6 +30,11 @@ class _WrapperBase:
         # Update first, so func.__dict__ cannot override wrapper state,
         # e.g. when stacking decorators.
         functools.update_wrapper(self, func)
+        # Other memoizing decorators may provide cache_clear and
+        # cache_info as attributes of their wrappers, which must not
+        # replace the methods of this one.
+        self.__dict__.pop("cache_clear", None)
+        self.__dict__.pop("cache_info", None)
         self.cache = cache
         self.cache_key = key
         self.cache_lock = lock
