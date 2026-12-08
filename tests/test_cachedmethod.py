@@ -1229,6 +1229,35 @@ class DecoratedMethodTest(unittest.TestCase):
         self.assertEqual(decorated.get_outer(42), 42)
         self.assertEqual(decorated.cache, {(42,): 42})
 
+    def test_stacked_decorators(self):
+        class Stacked(Cached):
+            def __init__(self, cache, outer):
+                super().__init__(cache)
+                self.outer = outer
+
+            @cachedmethod(lambda self: self.outer, info=True)
+            @cachedmethod(lambda self: self.cache)
+            def get_stacked(self, value):
+                return 42
+
+        class Redecorated(Stacked):
+            get = cachedmethod(lambda self: self.outer)(Cached.__dict__["get"])
+
+        # the outer decorator keeps its own state, and calling the
+        # inner descriptor raises as for any other outer decorator
+        for cls, name in ((Stacked, "get_stacked"), (Redecorated, "get")):
+            with self.subTest(cls=cls.__name__):
+                stacked = cls({}, {})
+                method = getattr(stacked, name)
+                self.assertIs(method.cache, stacked.outer)
+                with self.assertRaisesRegex(TypeError, "outermost decorator"):
+                    method(42)
+                with self.assertRaisesRegex(TypeError, "outermost decorator"):
+                    getattr(cls, name)(stacked, 42)
+                self.assertEqual(stacked.cache, {})
+                self.assertEqual(stacked.outer, {})
+        self.assertEqual(Stacked({}, {}).get_stacked.cache_info(), (0, 0, None, 0))
+
     def test_inner_decorator(self):
         def method(self, value):
             return 42
