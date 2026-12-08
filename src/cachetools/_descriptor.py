@@ -10,7 +10,10 @@ import functools
 class _MethodDescriptor:
     """Descriptor class implementing the basic descriptor protocol."""
 
-    def __init__(self, wrapper):
+    def __init__(self, wrapper, method):
+        # Update first, so method.__dict__ cannot override descriptor
+        # state, e.g. when stacking decorators.
+        functools.update_wrapper(self, method)
         self.__owner = None
         self.__attrname = None
         self.__unbound = None
