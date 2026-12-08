@@ -135,5 +135,4 @@ def _wrapper(method, cache, key, lock=None, cond=None, info=None):
             wrapper = lambda obj, descriptor: _BasicWrapper(
                 obj, descriptor, method, cache, key
             )
-    descriptor = _MethodDescriptor(wrapper)
-    return functools.update_wrapper(descriptor, method)
+    return _MethodDescriptor(wrapper, method)
