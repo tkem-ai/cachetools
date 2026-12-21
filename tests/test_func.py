@@ -81,6 +81,28 @@ class DecoratorTestMixin(SimplifiedTestCaseProtocol):
         self.assertEqual(cached(1.0), 1.0)
         self.assertEqual(cached.cache_info(), (2, 1, 128, 1))
 
+    def test_decorator_reuse(self):
+        """Like functools.lru_cache, a decorator applied to several
+        functions gives each of them a cache of its own.
+
+        """
+
+        for maxsize in (2, None):
+            with self.subTest(maxsize=maxsize):
+                decorator = self.decorator(maxsize=maxsize)
+                first = decorator(lambda n: ("first", n))
+                second = decorator(lambda n: ("second", n))
+                self.assertIsNot(first.cache, second.cache)
+                self.assertEqual(first(1), ("first", 1))
+                self.assertEqual(second(1), ("second", 1))
+                self.assertEqual(first.cache_info(), (0, 1, maxsize, 1))
+                self.assertEqual(second.cache_info(), (0, 1, maxsize, 1))
+                first.cache_clear()
+                self.assertEqual(first.cache_info(), (0, 0, maxsize, 0))
+                self.assertEqual(second.cache_info(), (0, 1, maxsize, 1))
+                self.assertEqual(second(1), ("second", 1))
+                self.assertEqual(second.cache_info(), (1, 1, maxsize, 1))
+
     def test_decorator_needs_rlock(self):
         """This will deadlock on a cache that uses a regular lock.
         https://github.com/python/cpython/blob/3.13/Lib/test/test_functools.py#L1791
