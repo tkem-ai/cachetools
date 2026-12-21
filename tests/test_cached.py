@@ -364,6 +364,28 @@ class CacheWrapperTest(unittest.TestCase, DecoratorTestMixin):
         self.assertEqual(len(outer_cache), 0)
         self.assertEqual(len(inner_cache), 1)
 
+    def test_stacked_memoizer(self):
+        # other memoizing decorators may set cache_clear and cache_info
+        # as attributes of their wrapper functions, e.g. PyPy's
+        # functools.lru_cache, which must not replace the wrapper's own
+        def memoized(*args, **kwargs):
+            return self.func(*args, **kwargs)
+
+        vars(memoized).update(cache_clear=None, cache_info=None)
+        cache = self.cache(2)
+        wrapper = cachetools.cached(cache, info=True)(memoized)
+        self.assertEqual(wrapper(0), 0)
+        self.assertEqual(wrapper(0), 0)
+        self.assertEqual(wrapper.cache_info(), (1, 1, 2, 1))
+        wrapper.cache_clear()
+        self.assertEqual(len(cache), 0)
+        self.assertEqual(wrapper.cache_info(), (0, 0, 2, 0))
+        wrapper = cachetools.cached(cache)(memoized)
+        self.assertEqual(wrapper(0), 1)
+        self.assertFalse(hasattr(wrapper, "cache_info"))
+        wrapper.cache_clear()
+        self.assertEqual(len(cache), 0)
+
     def test_zero_size_cache_decorator(self):
         cache = self.cache(0)
         wrapper = cachetools.cached(cache)(self.func)

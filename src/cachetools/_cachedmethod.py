@@ -29,6 +29,11 @@ class _WrapperBase:
 
     def __init__(self, obj, descriptor, method, cache, key, lock=None, cond=None):
         functools.update_wrapper(self, method)
+        # Other memoizing decorators may provide cache_clear and
+        # cache_info as attributes of their wrappers, which must not
+        # replace the methods of this one.
+        self.__dict__.pop("cache_clear", None)
+        self.__dict__.pop("cache_info", None)
         self.__obj = obj
         self.__descriptor = descriptor
         self.__cache = cache
