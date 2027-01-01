@@ -1,6 +1,7 @@
 import unittest
-from threading import Barrier, Condition, Event, Lock, Thread
+from threading import Barrier, BrokenBarrierError, Condition, Event, Lock, Thread
 
+import cachetools.func
 from cachetools import LRUCache, cached, cachedmethod
 
 
@@ -176,6 +177,33 @@ class ThreadingTest(unittest.TestCase):
 
                 with self.assertRaises(RuntimeError):
                     Cached().method()
+
+    def test_func_nocache(self):
+        # with maxsize=0 nothing is ever cached, so concurrent calls
+        # with the same arguments must not wait for each other
+        for name in cachetools.func.__all__:
+            with self.subTest(decorator=name):
+                barrier = Barrier(2, timeout=self.TIMEOUT)
+
+                @getattr(cachetools.func, name)(maxsize=0)
+                def func(barrier=barrier):
+                    # passes only while both calls are in progress
+                    barrier.wait()
+
+                def run():
+                    try:
+                        func()
+                    except BrokenBarrierError:
+                        pass
+
+                threads = [Thread(target=run, daemon=True) for _ in range(2)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=2 * self.TIMEOUT)
+                    self.assertFalse(thread.is_alive())
+                self.assertFalse(barrier.broken)
+                self.assertEqual(func.cache_info(), (0, 2, 0, 0))
 
     def test_cached_cond_recursion(self):
         for info in (False, True):
