@@ -1240,3 +1240,28 @@ class DecoratedMethodTest(unittest.TestCase):
                 decorator(inner(method))  # type: ignore
         with self.assertRaisesRegex(TypeError, "NoneType"):
             decorator(None)  # type: ignore
+
+    def test_stacked_memoizer(self):
+        # other memoizing decorators may set cache_clear and cache_info
+        # as attributes of their wrapper functions, e.g. PyPy's
+        # functools.lru_cache, which must not replace the wrapper's own
+        def memoized(self, value):
+            return 42
+
+        vars(memoized).update(cache_clear=None, cache_info=None)
+
+        class Memoized(Cached):
+            get = cachedmethod(lambda self: self.cache)(memoized)
+            get_info = cachedmethod(lambda self: self.cache, info=True)(memoized)
+
+        cached = Memoized({})
+        self.assertEqual(cached.get_info(0), 42)
+        self.assertEqual(cached.get_info(0), 42)
+        self.assertEqual(cached.get_info.cache_info(), (1, 1, None, 1))
+        cached.get_info.cache_clear()
+        self.assertEqual(cached.cache, {})
+        self.assertEqual(cached.get_info.cache_info(), (0, 0, None, 0))
+        self.assertEqual(cached.get(0), 42)
+        self.assertFalse(hasattr(cached.get, "cache_info"))
+        cached.get.cache_clear()
+        self.assertEqual(cached.cache, {})
